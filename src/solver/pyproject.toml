@@ -1,0 +1,23 @@
+[project]
+name = "remaju-captcha-solver"
+version = "0.1.0"
+description = "Isolated CAPTCHA solver proof of concept for the REMAJU collector"
+requires-python = ">=3.14"
+dependencies = [
+    "curl-cffi==0.17.0",
+    "google-auth>=2.49.0",
+    "hcaptcha-challenger==0.19.0",
+    "playwright==1.58.0",
+    "pyyaml>=6.0.3",
+    "requests>=2.32.5",
+    "selectolax>=0.4.6",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.2",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

@@ -1,4 +1,7 @@
-.PHONY: help download sample process trace run test clean install build test-container web-build dev
+.PHONY: help download sample process trace run test clean install build test-container web-build dev solver-image solver solver-vertex
+
+ADC_FILE ?= $(HOME)/.config/gcloud/application_default_credentials.json
+GOOGLE_CLOUD_LOCATION ?= global
 
 help:
 	@echo "build/install: build collector and web images"
@@ -8,6 +11,9 @@ help:
 	@echo "sample/download: run a non-publishable live source sample"
 	@echo "process RUN=var/private/runs/<id>: post-process a cached run (no paid services)"
 	@echo "trace [GH_RUN=<actions run id>]: download the latest (or given) refresh run trace artifact"
+	@echo "solver-image: build the isolated CAPTCHA solver image (manual, not CI)"
+	@echo "solver ARGS=\"--confirm\": run the CAPTCHA solver proof of concept"
+	@echo "solver-vertex GOOGLE_CLOUD_PROJECT=<id> [ADC_FILE=<path>]: run it with Vertex AI ADC"
 
 build:
 	docker compose build
@@ -46,6 +52,23 @@ test:
 
 install:
 	docker compose build
+
+solver-image:
+	docker build -f src/solver/Dockerfile -t remaju-solver:dev .
+
+solver: solver-image
+	docker run --rm --env-file .env -v "$(CURDIR)/var:/app/var" remaju-solver:dev $(if $(ARGS),$(ARGS),--confirm)
+
+solver-vertex: solver-image
+	@test -n "$(GOOGLE_CLOUD_PROJECT)" || { echo "Set GOOGLE_CLOUD_PROJECT=<project>"; exit 1; }
+	@test -f "$(ADC_FILE)" || { echo "Run gcloud auth application-default login or set ADC_FILE=<path>"; exit 1; }
+	docker run --rm --env-file .env \
+		-e GOOGLE_APPLICATION_CREDENTIALS=/adc.json \
+		-e GOOGLE_CLOUD_PROJECT="$(GOOGLE_CLOUD_PROJECT)" \
+		-e GOOGLE_CLOUD_LOCATION="$(GOOGLE_CLOUD_LOCATION)" \
+		-v "$(ADC_FILE):/adc.json:ro" \
+		-v "$(CURDIR)/var:/app/var" \
+		remaju-solver:dev $(if $(ARGS),$(ARGS),--confirm --auth vertex)
 
 clean:
 	@echo "Data and caches are preserved."
