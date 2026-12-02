@@ -73,7 +73,8 @@ jobs:
           echo "source_blocked=$(jq -r '.error.code == "SOURCE_BLOCKED"' report.json)" >> "$GITHUB_OUTPUT"
           jq '{status, scope, count, advertised_total, page_size, details_fetched, details_reused, stop_reason, matched_window, pages_complete, details_complete, failures, verification, error}' report.json
           if jq -e '.error.code == "SOURCE_BLOCKED"' report.json >/dev/null; then
-            jq -r '"### Source verification required\n\nProvider: **\(.verification.provider)**\n\nType: **\(.verification.kind)**\n\nCollection stopped without retrying or publishing. A separate browser-only diagnostic will run."' report.json >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=REMAJU source verification required::Collection was blocked upstream. Published data was preserved. See the browser diagnostic and request authorized source access; do not bypass the CAPTCHA or repeatedly retry."
+            jq -r '"### Source verification required\n\nProvider: **\(.verification.provider)**\n\nType: **\(.verification.kind)**\n\nFailed request: **\(.error.response.method // "unknown") \(.error.response.action // "unknown")** (HTTP \(.error.response.status // "unknown"))\n\nCollection stopped without retrying or publishing. Published data is unchanged. A separate browser-only diagnostic will run.\n\nArtifacts: `trace-\(.run_id)` and `browser-verification-\(env.GITHUB_RUN_ID)-\(env.GITHUB_RUN_ATTEMPT)`.\n\nRequest authorized automated access from the source operator. Do not bypass the CAPTCHA or repeatedly rerun collection. A completed browser diagnostic does not mean collection or publishing succeeded."' report.json >> "$GITHUB_STEP_SUMMARY"
           fi
           if [ "$code" -eq 0 ] && [ -z "$MAX_PAGES$STOP_WINDOW" ] && [ "$(jq -r '.status' report.json)" != complete ]; then
             exit 4

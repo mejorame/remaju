@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -62,7 +63,6 @@ def listing_response(response: Any) -> bool:
 
 def diagnose(page: Any, report: dict[str, Any]) -> None:
     response = page.goto(LIST_URL, wait_until="domcontentloaded", timeout=45000)
-    page.wait_for_load_state("load", timeout=30000)
     initial = observe(page, response, "initial-listing", report)
     if initial["http_status"] in {401, 403, 429} or (initial["verification"] or {}).get("kind") == "captcha":
         finish(report, initial, "blocked")
@@ -89,7 +89,6 @@ def diagnose(page: Any, report: dict[str, Any]) -> None:
             destination = response.headers.get("location", "")
             if urlsplit(destination).scheme == "https" and urlsplit(destination).hostname == "validate.perfdrive.com":
                 response = page.goto(destination, wait_until="domcontentloaded", timeout=45000)
-                page.wait_for_load_state("load", timeout=30000)
                 current = observe(page, response, "verification-page", report)
                 if current["http_status"] not in {401, 403, 429} and (current["verification"] or {}).get("kind") != "captcha":
                     wait_for_page(page, READY, report)
@@ -133,6 +132,7 @@ def run_probe(output: Path, factory: Any = None) -> dict[str, Any]:
             finally:
                 browser.close()
     except Exception as error:
+        report["status"] = "failed"
         report["error"] = {"type": type(error).__name__, "message": diagnostic_error(error)}
     finally:
         report["finished_at"] = utc_now()
@@ -146,12 +146,21 @@ def main() -> None:
     arguments = parser.parse_args()
     report = run_probe(arguments.output)
     print(json.dumps(report, ensure_ascii=False))
+    completed = report["status"] in {"pagination-accessible", "verification-cleared", "blocked"} and not report.get("error")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         verification = report.get("verification") or {}
         with Path(summary).open("a", encoding="utf-8") as stream:
             stream.write(f"### Browser verification probe\n\nResult: **{report['status']}**\n\nProvider: **{verification.get('provider', 'not detected')}**\n\nCAPTCHA detected: **{report['captcha_detected']}**\n\nNo CAPTCHA solver was used and no data was published.\n")
-    raise SystemExit(0 if report["status"] == "pagination-accessible" else 4)
+            if report["status"] == "blocked":
+                stream.write("\nThe diagnostic completed, but collection remains blocked. Request authorized automated access from the source operator; do not bypass the CAPTCHA or repeatedly rerun collection.\n")
+            elif report["status"] == "verification-cleared":
+                stream.write("\nBrowser verification cleared, but twelve-auction pagination was not verified and collection was not resumed.\n")
+    if completed and report["status"] == "blocked":
+        print("::warning title=REMAJU source blocked::The browser diagnostic identified source verification. Collection remains blocked and published data is unchanged. Request authorized source access; do not bypass the CAPTCHA or repeatedly retry.", file=sys.stderr)
+    elif not completed:
+        print("::error title=Browser diagnostic incomplete::The probe could not complete its diagnosis. Inspect browser-probe.json; source recovery has not been established.", file=sys.stderr)
+    raise SystemExit(0 if completed else 4)
 
 
 if __name__ == "__main__":
